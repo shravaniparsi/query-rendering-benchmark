@@ -60,21 +60,23 @@ jobs:
       github.event_name == 'workflow_dispatch' && inputs.mode == 'network-check' &&
       github.event.repository.private == false && vars.QRL_STANDARD_TAGGED_NETWORK_APPROVED == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 8
     permissions:
-      contents: write
+      contents: read
       id-token: write
     strategy:
       fail-fast: false
-      max-parallel: 4
+      max-parallel: 2
       matrix:
-        task: [inventory, analytics]
+        task: [inventory]
         role: [target, observer]
     env:
       PYTHONUNBUFFERED: '1'
       PYTHONDONTWRITEBYTECODE: '1'
       QRL_STANDARD_TAGGED_NETWORK_APPROVED: ${{ vars.QRL_STANDARD_TAGGED_NETWORK_APPROVED }}
       QRL_NETWORK_EXECUTION_SHA: ${{ vars.QRL_NETWORK_EXECUTION_SHA }}
+      QRL_MAIN_ENABLED: ${{ vars.QRL_MAIN_ENABLED }}
+      QRL_QUALIFICATION_ENABLED: ${{ vars.QRL_QUALIFICATION_ENABLED }}
       QRL_TS_CLIENT_ID: ${{ vars.QRL_TS_CLIENT_ID }}
       QRL_TS_AUDIENCE: ${{ vars.QRL_TS_AUDIENCE }}
     steps:
@@ -91,7 +93,8 @@ jobs:
           QRL_ROLE: ${{ matrix.role }}
         run: |
           python -m unittest discover -s tests -p test_public_execution.py
-          python scripts/public_network_check.py verify --task "$QRL_TASK" --role "$QRL_ROLE"
+          python -m unittest discover -s tests -p test_route_readiness_live.py
+          python scripts/check_route_readiness_live.py verify --role "$QRL_ROLE"
       - name: Register one standard tagged research node
         id: register
         env:
@@ -99,12 +102,13 @@ jobs:
           QRL_TASK: ${{ matrix.task }}
           QRL_ROLE: ${{ matrix.role }}
         run: python scripts/research_network.py register --task "$QRL_TASK" --role "$QRL_ROLE" --output ci-artifacts/network-registration.json
-      - name: Verify private paired direct connectivity without application measurements
+      - name: Validate candidate readiness before any application or HTTP traffic
         id: connect
         env:
+          GH_TOKEN: ${{ github.token }}
           QRL_TASK: ${{ matrix.task }}
           QRL_ROLE: ${{ matrix.role }}
-        run: python scripts/offhost_connectivity.py --task "$QRL_TASK" --role "$QRL_ROLE" --require-direct true
+        run: python scripts/check_route_readiness_live.py run --role "$QRL_ROLE"
       - name: Delete only this job's verified research node and confirm API absence
         if: always()
         id: cleanup
@@ -112,16 +116,11 @@ jobs:
           QRL_TASK: ${{ matrix.task }}
           QRL_ROLE: ${{ matrix.role }}
         run: python scripts/research_network.py cleanup --task "$QRL_TASK" --role "$QRL_ROLE" --output ci-artifacts/network-registration.json
-      - name: Retain every available network-only output as immutable release assets
+      - name: Emit only allowlisted readiness and exact cleanup evidence
         if: always()
         env:
-          GH_TOKEN: ${{ github.token }}
-          QRL_TASK: ${{ matrix.task }}
           QRL_ROLE: ${{ matrix.role }}
-          QRL_REGISTRATION_OUTCOME: ${{ steps.register.outcome }}
-          QRL_CONNECTIVITY_OUTCOME: ${{ steps.connect.outcome }}
-          QRL_CLEANUP_OUTCOME: ${{ steps.cleanup.outcome }}
-        run: python scripts/public_network_check.py publish --task "$QRL_TASK" --role "$QRL_ROLE"
+        run: python scripts/check_route_readiness_live.py emit --role "$QRL_ROLE"
 
   configuration:
     if: >-
