@@ -9,13 +9,16 @@ permissions:
 jobs:
   validate:
     if: github.event.repository.private == false && github.repository == 'shravaniparsi/query-rendering-benchmark'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 25
     permissions:
       contents: write
     env:
       PYTHONUNBUFFERED: '1'
       PYTHONDONTWRITEBYTECODE: '1'
+      QRL_ARM_RUNTIME_SHA: ${{ vars.QRL_ARM_RUNTIME_SHA }}
+      QRL_MAIN_ENABLED: ${{ vars.QRL_MAIN_ENABLED }}
+      QRL_QUALIFICATION_ENABLED: ${{ vars.QRL_QUALIFICATION_ENABLED }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -23,6 +26,34 @@ jobs:
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
         with:
           python-version: '3.12.15'
+      - name: Verify exact public ARM browser-only permission
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python - <<'PY'
+          import json, os, platform, re, subprocess
+          from experiments.study_design.decision import require
+          from experiments.study_design.public_github import GitHub
+          repo = 'shravaniparsi/query-rendering-benchmark'
+          source = os.environ.get('GITHUB_SHA', '')
+          require(os.environ.get('GITHUB_REPOSITORY') == repo, 'dedicated public repository required')
+          require(re.fullmatch('[0-9a-f]{40}', source) and source == os.environ.get('QRL_ARM_RUNTIME_SHA'), 'separately recorded exact ARM runtime source required')
+          require(os.environ.get('GITHUB_EVENT_NAME') == 'workflow_dispatch' and os.environ.get('GITHUB_REF') == 'refs/heads/main'
+              and os.environ.get('GITHUB_WORKFLOW_REF') == repo + '/.github/workflows/public-browser-runtime.yml@refs/heads/main', 'manual main-branch browser workflow required')
+          require(os.environ.get('GITHUB_RUN_ID', '').isdigit() and os.environ.get('GITHUB_RUN_ATTEMPT') == '1', 'new first-attempt runtime check required')
+          require(os.environ.get('GITHUB_ACTIONS') == 'true' and os.environ.get('RUNNER_OS') == 'Linux' and os.environ.get('RUNNER_ARCH') == 'ARM64'
+              and platform.system() == 'Linux' and platform.machine() in ('aarch64', 'arm64') and platform.python_version() == '3.12.15', 'actual pinned Linux ARM64 Python runtime required')
+          require(os.environ.get('QRL_MAIN_ENABLED') == 'false' and os.environ.get('QRL_QUALIFICATION_ENABLED') == 'false', 'both study gates must remain explicitly false')
+          api = GitHub(repo, os.environ['GH_TOKEN'])
+          require(api.require_public()['id'] == 1447601875, 'public repository identity differs')
+          head = subprocess.run(['git', 'rev-parse', 'HEAD'], capture_output=True, text=True, timeout=15, check=True).stdout.strip()
+          require(head == source, 'executing checkout differs from dispatch source')
+          clean = subprocess.run(['git', 'status', '--porcelain', '--untracked-files=no'], capture_output=True, text=True, timeout=15, check=True).stdout
+          require(not clean, 'tracked source changed before runtime check')
+          print(json.dumps({'status': 'passed', 'purpose': 'ARM non-root browser startup and cpuset only', 'source_commit': source,
+              'run_id': os.environ['GITHUB_RUN_ID'], 'run_attempt': '1', 'runner_arch': 'ARM64', 'additional_spending_limit': 0,
+              'application_requests_sent': 0, 'database_started': False, 'network_nodes': 0, 'qualification': False, 'study_acquisition': False}))
+          PY
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '24.22.1'
