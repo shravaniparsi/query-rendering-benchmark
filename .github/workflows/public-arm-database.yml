@@ -34,7 +34,6 @@ jobs:
       QRL_ARM_DATABASE_SHA: ${{ vars.QRL_ARM_DATABASE_SHA }}
       QRL_MAIN_ENABLED: ${{ vars.QRL_MAIN_ENABLED }}
       QRL_QUALIFICATION_ENABLED: ${{ vars.QRL_QUALIFICATION_ENABLED }}
-      QRL_POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
       QRL_TEST_DATABASE_URL: postgresql://qrl:qrl_disposable_ci@127.0.0.1:5432/arm_preflight
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
@@ -52,6 +51,8 @@ jobs:
       - name: Install unchanged pinned database and process libraries
         run: python -m pip install --no-cache-dir psycopg==3.2.10 psycopg-binary==3.2.10 typing_extensions==4.16.0 psutil==7.2.2
       - name: Verify native PostgreSQL durability and one-core containment
+        env:
+          QRL_POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
         run: python scripts/arm_database_preflight.py run
       - name: Emit bounded untimed database evidence
         if: always()

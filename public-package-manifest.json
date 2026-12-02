@@ -14,8 +14,8 @@
     },
     {
       "path": ".github/workflows/public-arm-database.yml",
-      "bytes": 2222,
-      "sha256": "248356a81ca551329fa68ead255c4498bc242a1034e98abaead8946773a6bfe3"
+      "bytes": 2239,
+      "sha256": "b719b63f93a09402bd7840d1b19ed65334619eabdc196b3b419c805c3a38a79a"
     },
     {
       "path": ".github/workflows/public-arm-preflight.yml",
