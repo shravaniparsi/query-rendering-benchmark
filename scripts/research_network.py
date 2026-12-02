@@ -27,6 +27,10 @@ from experiments.study_design.public_github import GitHub
 
 VERSION='1.104.4'
 BINARY_SHA='624ea093d47d62cf56f17b8332d74b8decda4a1faa610ebc60a1de334b2b3dc9'
+CLIENT_DISTRIBUTIONS={
+    'X64':('amd64',BINARY_SHA),
+    'ARM64':('arm64','a1c249ce6bdebef62e1ae3b997595555bce2ae4709bf95a718e9ca7a129dad7e'),
+}
 TAG='tag:qrl-main-ci'
 
 
@@ -92,14 +96,21 @@ def verify_standard(device,node_id,name,key_receipt=None):
     return True
 
 
+def client_distribution(runner_arch):
+    require(runner_arch in CLIENT_DISTRIBUTIONS,'supported research client architecture required')
+    return CLIENT_DISTRIBUTIONS[runner_arch]
+
+
 def install_client():
-    url=f'https://pkgs.tailscale.com/stable/tailscale_{VERSION}_amd64.tgz'
+    architecture,checksum=client_distribution(os.environ.get('RUNNER_ARCH'))
+    url=f'https://pkgs.tailscale.com/stable/tailscale_{VERSION}_{architecture}.tgz'
     with urlopen(url,timeout=60) as response:raw=response.read()
-    require(hashlib.sha256(raw).hexdigest()==BINARY_SHA,'official pinned client tarball checksum differs')
+    require(hashlib.sha256(raw).hexdigest()==checksum,'official pinned client tarball checksum differs')
     with tempfile.TemporaryDirectory(prefix='qrl-tailscale-install-') as temp,tarfile.open(fileobj=io.BytesIO(raw),mode='r:gz') as archive:
         for name in ('tailscale','tailscaled'):
-            member=archive.getmember(f'tailscale_{VERSION}_amd64/{name}');require(member.isfile(),'official client binary missing')
+            member=archive.getmember(f'tailscale_{VERSION}_{architecture}/{name}');require(member.isfile(),'official client binary missing')
             path=Path(temp)/name;path.write_bytes(archive.extractfile(member).read());subprocess.run(['sudo','-n','install','-m','0755',str(path),'/usr/local/bin/'+name],check=True,capture_output=True)
+    return architecture,checksum
 
 
 def register(output,name):
@@ -108,7 +119,7 @@ def register(output,name):
     require(len(listed)<4 and len({d.get('hostname') for d in listed})==len(listed)
         and all(d.get('hostname') in allowed and d.get('tags')==[TAG] and d.get('isEphemeral') is not True and d.get('isExternal') is not True for d in listed),
         'dedicated research network must contain only this run\'s other standard nodes; unrelated or previous nodes require attention')
-    install_client();subprocess.run(['sudo','-n','install','-d','-m','0755','/var/run/tailscale'],check=True,capture_output=True)
+    client_architecture,client_checksum=install_client();subprocess.run(['sudo','-n','install','-d','-m','0755','/var/run/tailscale'],check=True,capture_output=True)
     with Path('/tmp/qrl-tailscaled-private.log').open('w') as log:
         # Private daemon/auth output is never a public research artifact. Filtered
         # role/route records are retained by the measurement collector instead.
@@ -135,7 +146,7 @@ def register(output,name):
         except NetworkAPIError as error:
             if error.status!=404:raise
     status=json.loads(subprocess.run(['tailscale','status','--json'],check=True,capture_output=True,text=True).stdout);node_id=status['Self']['ID']
-    record={'hostname':name,'node_id':node_id,'tag':TAG,'registration_mode':'standard-tagged-v1','client_version':VERSION,'client_tarball_sha256':BINARY_SHA,'verified_standard_node':False}
+    record={'hostname':name,'node_id':node_id,'tag':TAG,'registration_mode':'standard-tagged-v1','client_version':VERSION,'client_architecture':client_architecture,'client_tarball_sha256':client_checksum,'verified_standard_node':False}
     output.parent.mkdir(parents=True,exist_ok=True);output.write_text(json.dumps(record,indent=2)+'\n')
     device=api('device/'+node_id+'?fields=all',token=token)
     record['provider_fields']=sorted(device);record['provider_is_ephemeral']=device.get('isEphemeral');output.write_text(json.dumps(record,indent=2)+'\n')
@@ -170,7 +181,7 @@ def cleanup(output,name):
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('action',choices=('register','cleanup'));parser.add_argument('--task',required=True);parser.add_argument('--role',required=True);parser.add_argument('--output',type=Path,required=True);args=parser.parse_args()
-    require(os.environ.get('GITHUB_ACTIONS')=='true' and os.environ.get('RUNNER_OS')=='Linux' and os.environ.get('RUNNER_ARCH')=='X64' and os.environ.get('QRL_STANDARD_TAGGED_NETWORK_APPROVED')=='true','explicitly approved disposable Linux x64 research-network setup required')
+    require(os.environ.get('GITHUB_ACTIONS')=='true' and os.environ.get('RUNNER_OS')=='Linux' and os.environ.get('RUNNER_ARCH') in CLIENT_DISTRIBUTIONS and os.environ.get('QRL_STANDARD_TAGGED_NETWORK_APPROVED')=='true','explicitly approved disposable Linux x64 or ARM64 research-network setup required')
     name=hostname(args.task,args.role)
     if args.action=='register':
         github=GitHub(os.environ['GITHUB_REPOSITORY'],os.environ.pop('QRL_GITHUB_READ_TOKEN'));github.require_public();require(github.repository=='shravaniparsi/query-rendering-benchmark','unexpected research repository');register(args.output,name)

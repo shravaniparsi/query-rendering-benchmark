@@ -59,7 +59,7 @@ jobs:
       always() && (needs.network-recovery.result == 'success' || needs.network-recovery.result == 'skipped') &&
       github.event_name == 'workflow_dispatch' && inputs.mode == 'network-check' &&
       github.event.repository.private == false && vars.QRL_STANDARD_TAGGED_NETWORK_APPROVED == 'true'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 10
     permissions:
       contents: read
@@ -95,6 +95,7 @@ jobs:
           python -m unittest discover -s tests -p test_public_execution.py
           python -m unittest discover -s tests -p test_route_readiness_live.py
           python -m unittest discover -s tests -p test_udp_nat_live.py
+          python -m unittest discover -s tests -p test_research_network_architecture.py
           python scripts/diagnose_udp_nat_live.py verify --role "$QRL_ROLE"
       - name: Register one standard tagged research node
         id: register
