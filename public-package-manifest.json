@@ -2,8 +2,8 @@
   "version": "public-benchmark-package-v2",
   "source_public_base": "2db4e3aa98cb711a912ed61e5bf7f3c5958efb9f",
   "approval_id": "author-approved-arm-restart-20261201",
-  "stage": "approved ARM source; actual release preparation pending",
-  "frozen_measurement_release": false,
+  "stage": "frozen approved separate ARM cohort; qualification pending",
+  "frozen_measurement_release": true,
   "private_git_history_copied": false,
   "manuscript_copied": false,
   "files": [
@@ -868,6 +868,36 @@
       "sha256": "d619535c61230d9d48b1656e6ce61425361ea8ae4c7ee57a942ed32939e680e1"
     },
     {
+      "path": "release/calendar_input.json",
+      "bytes": 3418,
+      "sha256": "161ae7d15c17f744fe47d61316774f5b9327e111055a0d323f8e116fe24df8ed"
+    },
+    {
+      "path": "release/decision_contract.json",
+      "bytes": 6833,
+      "sha256": "416bc35704bd768ee442043dacd07f2a41c9532a2e6178e479b18ab87ea2f3f7"
+    },
+    {
+      "path": "release/main_contexts.json",
+      "bytes": 3972,
+      "sha256": "717086375bef27bf97b611a9d41818dfc96bd9ac7653dc0258c4dfa33e974463"
+    },
+    {
+      "path": "release/profile_protocol.json",
+      "bytes": 2160,
+      "sha256": "a067f2ccf17e953caaf99d9124b8ae0aaf7e72b408fd28fab187fa9f6e49b244"
+    },
+    {
+      "path": "release/release.json",
+      "bytes": 21390,
+      "sha256": "ceead6186eea3cafbd982f512e52791dda5a8b6e9d6fc47a415a722467f52ac9"
+    },
+    {
+      "path": "release/sample_plan.json",
+      "bytes": 7225,
+      "sha256": "8fce38b22185b3af8ff286e9f9c584a2315178cf9ae302995e69934eea593996"
+    },
+    {
       "path": "repairs/direct-route-readiness-v1/route_readiness.py",
       "bytes": 3747,
       "sha256": "ed291eb9250b6c4987d0a168cb3e35cf946ebcbb79fadff2fec75e2339b6dcc8"
@@ -1197,5 +1227,8 @@
       "bytes": 5284,
       "sha256": "505396cfe77e6654176a8009079bd328cfb15b1342412e5dbeb57f06c683050b"
     }
-  ]
+  ],
+  "release_sha256": "ceead6186eea3cafbd982f512e52791dda5a8b6e9d6fc47a415a722467f52ac9",
+  "measurement_source_commit": "bfcf636052c0366544c0845e9108bc92f04467d2",
+  "release_preparation_run_id": "46827891676"
 }
