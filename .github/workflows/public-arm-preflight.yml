@@ -1,0 +1,41 @@
+name: ARM Software Preflight
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: arm-software-preflight
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    if: github.event.repository.private == false
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 10
+    env:
+      PYTHONUNBUFFERED: '1'
+      PYTHONDONTWRITEBYTECODE: '1'
+      QRL_ARM_PREFLIGHT_SHA: ${{ vars.QRL_ARM_PREFLIGHT_SHA }}
+      QRL_MAIN_ENABLED: ${{ vars.QRL_MAIN_ENABLED }}
+      QRL_QUALIFICATION_ENABLED: ${{ vars.QRL_QUALIFICATION_ENABLED }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12.15'
+      - name: Verify exact public ARM software-only permission
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python -m unittest discover -s tests -p test_arm_software_preflight.py
+          python scripts/arm_software_preflight.py verify
+      - name: Replay the unchanged actual model and synthetic decision contracts
+        run: python scripts/arm_software_preflight.py run
+      - name: Emit bounded software evidence without study acquisition
+        if: always()
+        run: python scripts/arm_software_preflight.py emit
