@@ -6,7 +6,7 @@ on:
       calendar_json:
         type: string
         required: true
-        description: Prospective v2 or author-approved history-preserving v3 calendar; historical v1/v2 reconstruction retained
+        description: Prospective v4 ARM calendar with one approved extra qualification; historical calendars remain supported
 
 permissions:
   contents: read
@@ -18,7 +18,7 @@ concurrency:
 jobs:
   prepare:
     if: github.event.repository.private == false && github.repository == 'shravaniparsi/query-rendering-benchmark'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 15
     permissions:
       contents: write

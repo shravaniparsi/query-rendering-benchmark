@@ -13,11 +13,20 @@ import time
 ROOT=Path(__file__).resolve().parents[1];sys.path.insert(0,str(ROOT))
 from experiments.heldout_tasks.inventory import require
 from experiments.study_design.performance_release import PerformancePermission
+from experiments.study_design.qualification_budget import validate_budget
 from experiments.study_design.public_github import GitHub,verify_claim
+
+
+def acquisition_architecture(sample):
+    if validate_budget(sample)!=4:return {}
+    runner_arch=os.environ.get('RUNNER_ARCH');machine=platform.machine()
+    require(runner_arch=='ARM64' and machine in ('aarch64','arm64'),'ARM cohort requires actual native ARM64 acquisition')
+    return {'runner_arch':runner_arch,'machine':machine}
 
 
 def execution_environment(permission,day,smoke):
     require(platform.system()=='Linux','released study requires Linux process/cgroup clocks')
+    architecture=acquisition_architecture(permission.artifacts['sample_plan'])
     require(os.environ.get('GITHUB_RUN_ATTEMPT')=='1','job re-runs cannot replace a calendar attempt')
     repo=os.environ['GITHUB_REPOSITORY'];event=json.loads(Path(os.environ['GITHUB_EVENT_PATH']).read_bytes())
     require(event['repository']['private'] is False and event['repository']['full_name']==repo and os.environ.get('QRL_REPOSITORY_VISIBILITY')=='public','acquisition disabled in private repositories under the zero-spending plan')
@@ -34,7 +43,7 @@ def execution_environment(permission,day,smoke):
     claim=verify_claim(api,os.environ['QRL_DATE_CLAIM_SHA'],day=day,mode='qualification' if smoke else 'main',run_id=os.environ['GITHUB_RUN_ID'],source=os.environ['GITHUB_SHA'],release_sha=permission.expected_sha256)
     return {'status':'passed','additional_spending_limit':0,'repository':repo,'visibility':'public','github_run_id':os.environ['GITHUB_RUN_ID'],'run_attempt':'1',
         'collection_date_utc':day,'execution_source_commit':os.environ['GITHUB_SHA'],'release_sha256':permission.expected_sha256,'full_host_cpus':sorted(os.sched_getaffinity(0)),
-        'calendar_claim_sha':os.environ['QRL_DATE_CLAIM_SHA'],'verified_calendar_claim':claim}
+        'calendar_claim_sha':os.environ['QRL_DATE_CLAIM_SHA'],'verified_calendar_claim':claim,**architecture}
 
 
 def main():
@@ -50,6 +59,7 @@ def main():
     from experiments.heldout_tasks.performance_target import PerformanceTarget
     from experiments.heldout_tasks.performance_observer import run_observer
     from experiments.heldout_tasks.gateway import gateway
+    from experiments.heldout_tasks.route_readiness import await_direct
     from experiments.issue_dashboard.loaded_browser import check_clock
     from experiments.issue_dashboard.offhost_engineering import save
     from scripts.offhost_connectivity import manifest,node_name,network_state,private_ip
@@ -68,6 +78,10 @@ def main():
         # minutes apart on fresh runners. Bound rendezvous separately from all
         # fixed acquisition windows and service/browser outcome deadlines.
         state=network_state(own['overlay_name'],peer_name,timeout=900);report['network_discovery']=state
+        readiness={}
+        try:await_direct(own['overlay_name'],peer_name,timeout=30,record=readiness)
+        finally:
+            report['network_readiness']=readiness;save(output/'network-readiness.json',readiness)
         if args.role=='observer':
             check_clock(output/'browser-clock.json');report['remote']=run_observer(output,own,peer_name,private_ip(state['peer']['TailscaleIPs']),args.task,args.day,args.smoke,permission,report['cells'])
         else:
@@ -76,6 +90,8 @@ def main():
             server=gateway(target,private_ip(state['self']['TailscaleIPs']),private_ip(state['peer']['TailscaleIPs']));deadline=time.monotonic()+4800
             while not target.finished and time.monotonic()<deadline:
                 server.handle_request()
+                failure=getattr(target,'abort_error',None)
+                if failure:raise RuntimeError('gateway control failed at '+str(failure.get('stage'))+': '+failure['error_type'])
                 if time.monotonic()-target.last>600:raise RuntimeError('observer idle timeout')
             require(target.finished and not target.errors,'daily target protocol incomplete/errors');report.update(remote=target.remote,cells=target.cells)
         require(datetime.now(timezone.utc).date().isoformat()==args.day,'attempt crossed fixed UTC date');report['status']='passed'

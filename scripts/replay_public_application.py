@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import sys
 import tempfile
@@ -11,12 +12,33 @@ import tempfile
 ROOT=Path(__file__).resolve().parents[1];sys.path.insert(0,str(ROOT))
 from experiments.study_design.decision import require
 from experiments.study_design.performance_release import PerformancePermission
+from experiments.study_design.qualification_budget import validate_budget
 from experiments.study_design.public_github import GitHub
 from experiments.study_design.public_artifacts import assets,download,extract
 from experiments.study_design.main_analysis import component
 from scripts.inspect_public_attempt import inspect
 from scripts.bundle_public_output import bundle
-from scripts.research_network import verify_key_receipt,VERSION,BINARY_SHA
+from scripts.research_network import verify_key_receipt,VERSION,client_distribution
+
+
+def verify_execution_architecture(sample,registration,report):
+    """Bind the client and retained native host to this cohort's architecture."""
+    arm=validate_budget(sample)==4;runner_arch='ARM64' if arm else 'X64'
+    archive_arch,checksum=client_distribution(runner_arch)
+    require(registration['client_tarball_sha256']==checksum
+        and registration.get('client_architecture',None if arm else 'amd64')==archive_arch,
+        'pinned client architecture differs from the frozen cohort')
+    machines=('aarch64','arm64') if arm else ('x86_64','amd64')
+    authorization=report.get('authorization',{})
+    if arm:
+        require(authorization.get('runner_arch')==runner_arch and authorization.get('machine') in machines,
+            'ARM cohort requires retained actual ARM64 host authorization')
+    for metadata in (report,authorization,report.get('local',{})):
+        if 'runner_arch' in metadata:require(metadata['runner_arch']==runner_arch,'retained runner architecture differs from cohort')
+        if 'machine' in metadata:require(isinstance(metadata['machine'],str) and metadata['machine'].lower() in machines,'retained native architecture differs from cohort')
+    if 'platform' in report:
+        require(isinstance(report['platform'],str) and any(re.search(r'(?:^|-)'+machine+r'(?:-|$)',report['platform'].lower()) for machine in machines),
+            'retained native platform differs from cohort')
 
 
 def main():
@@ -49,9 +71,10 @@ def main():
                 registration=json.loads((path/'network-registration.json').read_bytes());cleanup=json.loads((path/'network-cleanup.json').read_bytes())
                 name=f'qrl-{args.run_id}{0 if args.task=="inventory" else 1}-1-{role}';receipt=json.loads((path/'registration-auth-key.json').read_bytes());verify_key_receipt(receipt,name)
                 require(registration['hostname']==name and registration['tag']=='tag:qrl-main-ci' and registration['registration_auth_key_id']==receipt['key_id']
-                    and registration['client_version']==VERSION and registration['client_tarball_sha256']==BINARY_SHA and registration['provider_is_ephemeral'] is not True
+                    and registration['client_version']==VERSION and registration['provider_is_ephemeral'] is not True
                     and registration['verified_standard_node'] is True and cleanup=={'status':'removed','hostname':name,'node_id':registration['node_id'],'tag':'tag:qrl-main-ci','verified_absent':True},'ordinary pinned own-node registration/cleanup differs')
-                local=json.loads((path/('main-'+args.task)/'report.json').read_bytes())['local'];require(local['overlay_name']==name,'native overlay identity differs')
+                report=json.loads((path/('main-'+args.task)/'report.json').read_bytes());verify_execution_architecture(permission.artifacts['sample_plan'],registration,report)
+                local=report['local'];require(local['overlay_name']==name,'native overlay identity differs')
                 status['roles'][-2 if role=='target' else -1].update(node_id=registration['node_id'],kernel_boot_sha256=local['kernel_boot_sha256'])
             from scripts.audit_main_evaluation import audit
             audited=audit(paths['target'][1]/('main-'+args.task),paths['observer'][1]/('main-'+args.task),permission)

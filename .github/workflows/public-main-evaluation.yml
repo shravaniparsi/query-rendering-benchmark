@@ -166,7 +166,7 @@ jobs:
   collection:
     needs: configuration
     if: needs.configuration.outputs.acquire == 'true'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 90
     permissions:
       contents: write
@@ -224,6 +224,7 @@ jobs:
         working-directory: apps/issue-dashboard
         run: |
           npm ci --ignore-scripts --no-audit --no-fund
+          printf '%s\n' 'Acquire::Languages "none";' | sudo -n tee /etc/apt/apt.conf.d/99-qrl-no-translations > /dev/null
           npx --no-install playwright install --with-deps chromium
       - name: Verify frozen decision and pre-acquisition contracts
         run: |

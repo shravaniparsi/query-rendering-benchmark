@@ -21,7 +21,8 @@ from experiments.issue_dashboard.offhost_engineering import RouteWatch,request_j
 from experiments.issue_dashboard.offhost_resources import BudgetWatch
 from experiments.issue_dashboard.owned_arrivals import execute_owned,execute_serial_owned,execute_closed_owned
 from experiments.issue_dashboard.endtoend_observer import path_controls
-from scripts.offhost_connectivity import network_state,check_pair
+from scripts.offhost_connectivity import check_pair
+from .route_readiness import await_direct
 
 
 def compact(path,value):
@@ -86,7 +87,10 @@ def run_observer(output,own,peer_name,peer_ip,task,day,smoke,permission,collecte
             reply=request_json(base,'/qrl/commit-policy',commitment);require(all(reply[k]==v for k,v in commitment.items()),'target policy commitment differs');save(output/'policy-commitment.json',reply);committed=True
         directory=output/case['name'];directory.mkdir();browser=None;budget=None;bundles=[];browser_evidence=None
         require(request_json(base,'/qrl/begin',{'case':case['name'],'observer':own},timeout=120)=={'case':case,'ready':True},'begin differs')
-        network_state(own['overlay_name'],peer_name,timeout=30,require_direct=True);routes=RouteWatch(own['overlay_name'],peer_name).start()
+        readiness={}
+        try:await_direct(own['overlay_name'],peer_name,timeout=30,record=readiness)
+        finally:save(directory/'direct-readiness.json',readiness)
+        routes=RouteWatch(own['overlay_name'],peer_name).start()
         try:
             warm=[{'id':i,'kind':'read'} for i in range(4)];records,native,phase=execute_serial_owned(warm,client_factory(peer_ip,case,'warm',cpus[:1]));value={'operations':records,'sessions':native,'phase':phase}
             compact(directory/'warmup.json.gz',value);bundles.append({'bundle':value,'plan':warm,'prefix':case['name']+'-warm','cpu':cpus[0],'serial':True})

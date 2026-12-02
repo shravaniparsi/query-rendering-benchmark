@@ -22,7 +22,7 @@ jobs:
       github.event.repository.private == false && github.repository == 'shravaniparsi/query-rendering-benchmark' &&
       vars.QRL_FROZEN_EXECUTION_SHA != '' && github.event.workflow_run.head_sha == vars.QRL_FROZEN_EXECUTION_SHA &&
       github.event.workflow_run.head_repository.full_name == github.repository && github.event.workflow_run.head_branch == 'main'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 10
     outputs:
       claimed: ${{ steps.inspect.outputs.claimed }}
@@ -46,7 +46,7 @@ jobs:
   replay:
     needs: inspect
     if: needs.inspect.outputs.claimed == 'true'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 45
     permissions:
       contents: write
@@ -76,7 +76,7 @@ jobs:
   summarize:
     needs: [inspect, replay]
     if: always() && needs.inspect.outputs.claimed == 'true'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 15
     permissions:
       contents: write

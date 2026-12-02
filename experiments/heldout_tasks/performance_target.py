@@ -17,7 +17,7 @@ from experiments.issue_dashboard.cpu_budget import bind_current,bind_overlay,bin
 from experiments.issue_dashboard.offhost_resources import ResourceTarget,BudgetWatch
 from experiments.issue_dashboard.offhost_engineering import RouteWatch,save,verify_routes
 from experiments.issue_dashboard.wal_observer import delta
-from scripts.offhost_connectivity import network_state
+from .route_readiness import await_direct
 
 
 class PerformanceTarget(ResourceTarget):
@@ -41,16 +41,21 @@ class PerformanceTarget(ResourceTarget):
                 self.commitment={**payload,'target_monotonic_ns':str(time.perf_counter_ns()),'completed_cases':self.index,'loaded_cases_started':0}
                 save(self.output/'policy-commitment.json',self.commitment);return self.commitment
             if name=='begin':
+                self.control_stage='begin_validation'
                 require(self.remote is not None and self.runtime is None and self.index<len(self.cases),'invalid begin state');case=self.cases[self.index]
                 require(payload=={'case':case['name'],'observer':self.remote},'unexpected case/observer')
                 if case['phase']=='loaded':require(self.commitment is not None,'loaded outcomes are closed until policy commitment')
                 self.case=case;self.windows=[];self.active_window=None;self.wal_before=None
                 directory=self.output/case['name'];directory.mkdir();self.stack=ExitStack()
+                self.control_stage='fixture_preparation'
                 self.runtime=self.stack.enter_context(performance_runtime(self.dsn,directory,self.task,case,self.permission,target_cpu=self.app_mask,public_origin=self.public_origin))
                 save(directory/'database.json',self.runtime['origin'].command('diagnostics'))
                 save(directory/'budget-assignment.json',{'app_mask':self.app_mask,'db_mask':self.db_mask,'selected_host_cpus':self.host_cpus,'full_host_cpus':self.own['allowed_cpus'],'gateway_and_overlay_in_app_budget':True})
-                network_state(self.own['overlay_name'],self.peer_name,timeout=30,require_direct=True)
-                self.routes=RouteWatch(self.own['overlay_name'],self.peer_name).start();return {'case':case,'ready':True}
+                self.control_stage='direct_route_readiness';readiness={}
+                try:await_direct(self.own['overlay_name'],self.peer_name,timeout=30,record=readiness)
+                finally:save(directory/'direct-readiness.json',readiness)
+                self.control_stage='route_watch_start'
+                self.routes=RouteWatch(self.own['overlay_name'],self.peer_name).start();self.control_stage='ready';return {'case':case,'ready':True}
             require(self.runtime is not None and payload.get('case')==self.case['name'],'no matching active case');directory=self.output/self.case['name']
             if name=='window-begin':
                 label=payload.get('label');enabled=payload.get('instrumented')

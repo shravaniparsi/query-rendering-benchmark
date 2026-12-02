@@ -14,7 +14,7 @@ ROOT=Path(__file__).resolve().parents[1];sys.path.insert(0,str(ROOT))
 from experiments.study_design.decision import require
 from experiments.study_design.performance_release import PerformancePermission
 from experiments.study_design.public_github import GitHub,verify_claim
-from experiments.study_design.qualification_budget import validate_budget,PRIOR_CLAIMS
+from experiments.study_design.qualification_budget import validate_budget,PRIOR_CLAIMS,ARM_PRIOR_CLAIMS,ARM_QUALIFICATION_DATE
 
 
 def source_correction_block(api,history,source,sources):
@@ -27,10 +27,52 @@ def source_correction_block(api,history,source,sources):
     return None
 
 
+def dated_qualification_refs(api,campaign):
+    prefix='refs/tags/qualification-'+campaign+'-';dated={}
+    for reference in api.call('GET','/git/matching-refs/tags/qualification-'+campaign+'-'):
+        require(reference['ref'].startswith(prefix),'qualification namespace differs')
+        name=reference['ref'].removeprefix(prefix)
+        if not re.fullmatch(r'\d{4}-\d{2}-\d{2}',name):continue
+        require(reference['object']['type']=='tag' and name not in dated,'unique immutable dated qualification claims required')
+        dated[name]=reference['object']['sha']
+    return dated
+
+
+def arm_qualification_block(api,sample,day,source,sources):
+    require(day==ARM_QUALIFICATION_DATE,'only the approved fourth qualification date is permitted')
+    old_campaign=sample['qualification_amendment']['prior_campaign_id'];new_campaign=sample['campaign_id']
+    prior=dated_qualification_refs(api,old_campaign);current=dated_qualification_refs(api,new_campaign)
+    require(prior=={row['day']:row['claim_sha'] for row in ARM_PRIOR_CLAIMS},
+        'all three exact historical claims must remain consumed; no unrecorded prior qualification')
+    require(set(current)<={ARM_QUALIFICATION_DATE},'unrecorded ARM qualification; no fifth attempt permitted')
+    history=[]
+    for campaign,dated,dates in ((old_campaign,prior,[row['day'] for row in ARM_PRIOR_CLAIMS]),
+                                (new_campaign,current,[ARM_QUALIFICATION_DATE])):
+        for claim_day in dates:
+            reference=api.optional('/git/ref/tags/qualification-'+campaign+'-'+claim_day)
+            require((claim_day in dated)==(reference is not None) and
+                (reference is None or reference['object']['type']=='tag' and reference['object']['sha']==dated[claim_day]),
+                'qualification history changed during verification')
+            if reference is None:continue
+            tag=api.call('GET','/git/tags/'+reference['object']['sha']);message=json.loads(tag['message'])
+            verify_claim(api,reference['object']['sha'],day=claim_day,mode='qualification',run_id=message['run_id'],
+                source=message['source_commit'],release_sha=message['release_sha256'])
+            if campaign==old_campaign:
+                expected=next(row for row in ARM_PRIOR_CLAIMS if row['day']==claim_day)
+                require(reference['object']['sha']==expected['claim_sha'] and
+                    all(message[key]==expected[key] for key in ('run_id','source_commit','release_sha256')),
+                    'historical qualification identity differs')
+            history.append(message)
+    if len(history)>=4:return 'fixed qualification attempt budget exhausted'
+    require(len(history)==3,'exactly three historical qualifications required before the fourth')
+    return source_correction_block(api,history,source,sources)
+
+
 def qualification_block(api,sample,day,source,sources):
     """A failed source cannot consume the next date without a code correction."""
     limit=validate_budget(sample)
     if limit is None:return None
+    if limit==4:return arm_qualification_block(api,sample,day,source,sources)
     dates=sample['qualification_budget_dates_utc']
     if limit==3:
         prefix='refs/tags/qualification-'+sample['campaign_id']+'-'

@@ -33,12 +33,21 @@ def write(name,value):
     path.write_text(json.dumps(value,sort_keys=True,indent=2)+'\n');return descriptor(name)
 
 
+def preparation_architecture(calendar):
+    architecture={'runner_arch':os.environ.get('RUNNER_ARCH'),'machine':platform.machine()}
+    if calendar.get('version')=='reserved-calendar-plan-v4':
+        require(platform.system()=='Linux' and architecture['runner_arch']=='ARM64'
+            and architecture['machine'] in ('aarch64','arm64'),'ARM release requires actual native ARM64 preparation')
+    return architecture
+
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('--calendar-env',default='QRL_CALENDAR_JSON');args=parser.parse_args()
     require(platform.system()=='Linux' and platform.python_version()=='3.12.15' and os.environ.get('GITHUB_ACTIONS')=='true'
         and os.environ.get('RUNNER_OS')=='Linux' and os.environ.get('GITHUB_EVENT_NAME')=='workflow_dispatch','declared public Linux/Python preparation platform required')
     require(os.environ['GITHUB_REPOSITORY']==REPO and os.environ['GITHUB_REF']=='refs/heads/main'
         and os.environ['GITHUB_WORKFLOW_REF']==REPO+'/.github/workflows/public-release-prepare.yml@refs/heads/main','dedicated main-branch release preparation workflow required')
+    calendar=json.loads(os.environ[args.calendar_env]);architecture=preparation_architecture(calendar)
     api=GitHub(REPO,os.environ['GH_TOKEN']);repository=api.require_public();require(repository['id']==1447601875,'unexpected public repository')
     source=git('rev-parse','HEAD').decode().strip();require(source==os.environ['GITHUB_SHA'] and re.fullmatch('[0-9a-f]{40}',source),'exact executing source commit required')
     require(not git('status','--porcelain','--untracked-files=no'),'tracked source changed before preparation')
@@ -46,7 +55,7 @@ def main():
     require(not (ROOT/'release').exists(),'new release directory required')
     for name,expected in ((MODEL,'6754de7d8f2cf01f4f575651d86f8f9edda50bd91e48fb6aa51b0f9c48f287cd'),(TRAINING,'7d1e58aa4d1508de31acd711c759022286f9b30580fe8b2973c866688d3e5839')):
         require(sha((ROOT/name).read_bytes())==sha(git('show',source+':'+name))==expected,'unchanged actual model/training bytes required')
-    calendar=json.loads(os.environ[args.calendar_env]);registry=json.loads((ROOT/(PROTOCOL+'application_reservation_v1.json')).read_bytes())
+    registry=json.loads((ROOT/(PROTOCOL+'application_reservation_v1.json')).read_bytes())
     old_contract=json.loads((ROOT/(PROTOCOL+'main_decision_components_v1.json')).read_bytes())
     values=protocols(calendar,registry,old_contract,today=datetime.now(timezone.utc).date())
     artifacts={'model':descriptor(MODEL),'training_inputs':descriptor(TRAINING),'registry':descriptor(PROTOCOL+'application_reservation_v1.json')}
@@ -63,11 +72,16 @@ def main():
         'fit_applications':model['fit_applications'],'hyperparameters_frozen':True}
     released=write('release/release.json',envelope);permission=PerformancePermission(ROOT,released['path'],released['sha256'])
     out=ROOT/'ci-artifacts';out.mkdir(exist_ok=True)
-    if calendar['version']=='reserved-calendar-plan-v3':
+    if calendar['version'] in ('reserved-calendar-plan-v3','reserved-calendar-plan-v4'):
         require(qualification_block(api,permission.artifacts['sample_plan'],calendar['qualification_dates_utc'][0],source,sources) is None,'amended qualification history is blocked')
-        history={'status':'passed','role':'actual prior-claim verification only; no date claimed','total_limit':3,'prior_claim_count':2,
+        history={'status':'passed','role':'actual prior-claim verification only; no date claimed',
+            'total_limit':permission.artifacts['sample_plan']['qualification_attempt_limit'],
+            'prior_claim_count':len(calendar['qualification_amendment']['prior_claims']),
             'campaign_id':calendar['campaign_id'],'amendment':calendar['qualification_amendment'],
             'actual_qualification_refs':api.call('GET','/git/matching-refs/tags/qualification-'+calendar['campaign_id']+'-')}
+        if calendar['version']=='reserved-calendar-plan-v4':
+            history['prior_campaign_id']=calendar['qualification_amendment']['prior_campaign_id']
+            history['actual_prior_qualification_refs']=api.call('GET','/git/matching-refs/tags/qualification-'+history['prior_campaign_id']+'-')
         (out/'qualification-history-check.json').write_text(json.dumps(history,indent=2)+'\n')
     from experiments.heldout_tasks.main_design import cells
     counts={task:{'main_cases':len(cells(permission.artifacts,task,calendar['collection_dates_utc'][0])),
@@ -75,7 +89,7 @@ def main():
     report={k:v for k,v in permission.checked.items() if k!='artifacts'}
     report.update(role='actual seven-artifact candidate verification and exact unchanged development-fit replay; no acquisition',run_id=os.environ['GITHUB_RUN_ID'],
         source_commit=source,python=sys.version,platform=platform.platform(),release_file=released,case_counts=counts,benchmark_measurements=False,
-        main_enabled=False,qualification_enabled=False,calendar_input_sha256=sha(json.dumps(calendar,sort_keys=True,separators=(',',':')).encode()))
+        main_enabled=False,qualification_enabled=False,calendar_input_sha256=sha(json.dumps(calendar,sort_keys=True,separators=(',',':')).encode()),**architecture)
     (out/'release-validation.json').write_text(json.dumps(report,indent=2)+'\n')
     print(json.dumps({'status':'passed','actual_artifacts_checked':7,'release_sha256':released['sha256'],'main_acquisition_started':False}))
 

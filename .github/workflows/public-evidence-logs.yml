@@ -2,7 +2,7 @@ name: Preserve Public Execution Logs
 
 on:
   workflow_run:
-    workflows: ['Public Benchmark Preflight', 'Reserved Main Evaluation', 'Public Release Preparation', 'Public Application Replay', 'Public Browser Startup Check', 'ARM Software Preflight']
+    workflows: ['Public Benchmark Preflight', 'Reserved Main Evaluation', 'Public Release Preparation', 'Public Application Replay', 'Public Browser Startup Check', 'ARM Software Preflight', 'ARM PostgreSQL Preflight']
     types: [completed]
 
 permissions:
@@ -47,6 +47,9 @@ jobs:
           elif [ "$QRL_WORKFLOW" = 'ARM Software Preflight' ]; then
             QRL_STEM="public-arm-software-${QRL_RUN_ID}-${QRL_RUN_ATTEMPT}"
             QRL_TAG="arm-software-${QRL_RUN_ID}"
+          elif [ "$QRL_WORKFLOW" = 'ARM PostgreSQL Preflight' ]; then
+            QRL_STEM="public-arm-database-${QRL_RUN_ID}-${QRL_RUN_ATTEMPT}"
+            QRL_TAG="arm-database-${QRL_RUN_ID}"
           else
             exit 1
           fi

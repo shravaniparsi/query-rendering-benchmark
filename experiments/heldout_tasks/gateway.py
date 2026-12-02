@@ -1,5 +1,7 @@
 """Bounded research HTTP/1.1 gateway with guarded same-origin task mutations."""
 import json
+import re
+import traceback
 from urllib.parse import urlsplit,parse_qs
 from urllib.request import Request
 from .inventory import require
@@ -7,6 +9,14 @@ from experiments.issue_dashboard.offhost_engineering import TRANSPORT
 from experiments.issue_dashboard.persistent_http import PersistentHandler,PersistentServer,observe_send
 from experiments.issue_dashboard.proxy_transport import forward
 from scripts.offhost_connectivity import check_pair
+
+
+def failure_detail(error):
+    message=str(error)[:2000]
+    message=re.sub(r'([a-zA-Z][a-zA-Z0-9+.-]*://)[^\s/@]+@',r'\1***@',message)
+    message=re.sub(r'(?i)\b(password|token|secret|authorization)([\s:=]+)([^\s,;]+)',r'\1\2***',message)
+    frames=[{'file':row.filename,'line':row.lineno,'function':row.name} for row in traceback.extract_tb(error.__traceback__)]
+    return {'error_type':type(error).__name__,'error':message[:500],'frames':frames}
 
 
 def gateway(target,bind_ip,peer_ip,port=8765):
@@ -64,8 +74,13 @@ def gateway(target,bind_ip,peer_ip,port=8765):
                     forward(TRANSPORT,Request(url,data=body,headers=headers),self.send,target,case,path,self.command,headers['X-QRL-Operation']);return
                 self.send(200,json.dumps(value).encode())
             except Exception as error:
-                with target.lock:target.errors.append({'path':path,'error_type':type(error).__name__})
-                self.send(400,json.dumps({'error_type':type(error).__name__}).encode())
+                with target.lock:
+                    failure={'path':path,'stage':getattr(target,'control_stage','control_validation'),
+                             'diagnostic_id':'gateway-error-'+str(len(target.errors)+1),**failure_detail(error)}
+                    target.errors.append(failure)
+                    if path.startswith('/qrl/'):target.abort_error=failure
+                self.send(400,json.dumps({'error_type':type(error).__name__,'diagnostic_id':failure['diagnostic_id']}).encode())
         do_GET=handle_request;do_POST=handle_request
+    target.abort_error=None;target.control_stage='waiting_for_control'
     target.errors=[];target.connection_observations=[];target.identity_observations=[];target.proxy_transport_failures=[];target.path_control_events={}
     server=PersistentServer((bind_ip,port),Handler);server.daemon_threads=True;server.timeout=1;return server

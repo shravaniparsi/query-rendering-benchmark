@@ -5,26 +5,33 @@ import itertools
 import re
 
 from .decision import PROFILE_FEATURES,require,scenarios,validate_threshold_family
-from .qualification_budget import amendment,PRIOR_CLAIMS
+from .qualification_budget import (amendment,PRIOR_CLAIMS,arm_amendment,ARM_PRIOR_CLAIMS,
+    ARM_QUALIFICATION_DATE,ARM_COLLECTION_DATES,ARM_EXECUTION_ENVIRONMENT,ARM_HISTORICAL_COHORT)
 from experiments.heldout_tasks.workload import APPLICATIONS,VERSION as TRACE_VERSION
 
 
 def calendar_plan(value,today):
-    amended=value.get('version')=='reserved-calendar-plan-v3'
+    arm=value.get('version')=='reserved-calendar-plan-v4'
+    require(value.get('campaign_id')!='reserved-arm-v1' or arm,'ARM campaign requires its approved version-four calendar')
+    amended=value.get('version') in ('reserved-calendar-plan-v3','reserved-calendar-plan-v4')
     required={'version','campaign_id','execution_repository','collection_dates_utc','qualification_dates_utc','stopping'}
     if amended:required.add('qualification_amendment')
     require(set(value)==required,'complete explicit calendar input required')
-    require(value['version'] in ('reserved-calendar-plan-v1','reserved-calendar-plan-v2','reserved-calendar-plan-v3') and value['execution_repository']=='shravaniparsi/query-rendering-benchmark'
+    require(value['version'] in ('reserved-calendar-plan-v1','reserved-calendar-plan-v2','reserved-calendar-plan-v3','reserved-calendar-plan-v4') and value['execution_repository']=='shravaniparsi/query-rendering-benchmark'
         and re.fullmatch('[a-z0-9-]{1,40}',value['campaign_id']) and value['stopping']=='fixed_days_no_effect_based_extension','calendar identity/stopping differs')
     main=value['collection_dates_utc'];qual=value['qualification_dates_utc']
-    compact=value['version'] in ('reserved-calendar-plan-v2','reserved-calendar-plan-v3');n=20 if compact else 60
+    compact=value['version'] in ('reserved-calendar-plan-v2','reserved-calendar-plan-v3','reserved-calendar-plan-v4');n=20 if compact else 60
     require(isinstance(main,list) and len(main)==n and isinstance(qual,list) and 1<=len(qual)<=(1 if amended else (2 if compact else 4)),'fixed main-date count and bounded qualification attempts required')
     for days in (main,qual):
         require(all(isinstance(day,str) and date.fromisoformat(day).isoformat()==day for day in days) and days==sorted(set(days)),'ordered distinct real UTC dates required')
     require(min(qual)>=today.isoformat() and min(main)>max(qual),'qualification must be prospective and finish before the main calendar')
     if compact:
         first=date.fromisoformat(main[0]);require(main==[(first+timedelta(days=i)).isoformat() for i in range(20)],'compact main dates must be consecutive')
-        if amended:
+        if arm:
+            arm_amendment(value['qualification_amendment'],value['campaign_id'])
+            require(qual==[ARM_QUALIFICATION_DATE] and main==ARM_COLLECTION_DATES,
+                'author-approved ARM qualification and separate main calendar must match exactly')
+        elif amended:
             amendment(value['qualification_amendment'],value['campaign_id'])
             require(date.fromisoformat(qual[0])<=first-timedelta(days=2) and qual[0]>PRIOR_CLAIMS[-1]['day'],'amended qualification needs one new date and at least two UTC days before main')
         else:require(set(qual)<={(first-timedelta(days=i)).isoformat() for i in (1,2)},'compact qualification uses only the two pre-main dates')
@@ -32,7 +39,7 @@ def calendar_plan(value,today):
 
 
 def protocols(calendar,registry,contract,*,today):
-    plan=calendar_plan(calendar,today);compact=plan['version'] in ('reserved-calendar-plan-v2','reserved-calendar-plan-v3');n=20 if compact else 60
+    plan=calendar_plan(calendar,today);compact=plan['version'] in ('reserved-calendar-plan-v2','reserved-calendar-plan-v3','reserved-calendar-plan-v4');n=20 if compact else 60
     value=deepcopy(contract);validate_threshold_family(value['threshold_family'])
     roles={row['id']:row['role'] for row in registry['applications']}
     require(len(roles)==len(registry['applications']) and {a for a,r in roles.items() if r=='heldout'}==set(APPLICATIONS.values())
@@ -88,4 +95,9 @@ def protocols(calendar,registry,contract,*,today):
         if plan['version']=='reserved-calendar-plan-v3':
             sample.update(qualification_attempt_limit=3,qualification_budget_dates_utc=[r['day'] for r in PRIOR_CLAIMS]+plan['qualification_dates_utc'],
                 qualification_amendment=amendment(plan['qualification_amendment'],plan['campaign_id']))
+        elif plan['version']=='reserved-calendar-plan-v4':
+            sample.update(qualification_attempt_limit=4,
+                qualification_budget_dates_utc=[row['day'] for row in ARM_PRIOR_CLAIMS]+plan['qualification_dates_utc'],
+                qualification_amendment=arm_amendment(plan['qualification_amendment'],plan['campaign_id']),
+                execution_environment=deepcopy(ARM_EXECUTION_ENVIRONMENT),historical_cohort=deepcopy(ARM_HISTORICAL_COHORT))
     return {'profile_protocol':profile,'main_contexts':main_contexts,'decision_contract':value,'sample_plan':sample}

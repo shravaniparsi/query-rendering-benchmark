@@ -1,6 +1,6 @@
-"""Original qualification caps and the single author-approved history amendment."""
+"""Bounded author-approved qualification histories; prior attempts never reset."""
 from copy import deepcopy
-from datetime import date
+from datetime import date,timedelta
 from .decision import require
 
 PRIOR_CLAIMS=[
@@ -12,14 +12,41 @@ PRIOR_CLAIMS=[
 AMENDMENT={'version':'one-extra-qualification-amendment-v1','approval_id':'author-approved-extra-qualification-2026-11-11',
     'previous_limit':2,'total_limit':3,'additional_attempts':1,'prior_claims':PRIOR_CLAIMS}
 
+ARM_PRIOR_CLAIMS=deepcopy(PRIOR_CLAIMS)+[
+    {'day':'2026-11-13','claim_sha':'f452a99dcf74b541ddd32e2a13f43c0caff12f50','run_id':'43473084067',
+     'source_commit':'bbb0dfdf1209eb77201c4823ec4edbce5240ecf4','release_sha256':'02e15de76ae6c4b62b10693d7e615a4d2b46fd80c7710671e346fe6dccb2666c'},
+]
+ARM_QUALIFICATION_DATE='2026-12-03'
+ARM_COLLECTION_DATES=[(date(2026,12,5)+timedelta(days=i)).isoformat() for i in range(20)]
+ARM_EXECUTION_ENVIRONMENT={'runner_label':'ubuntu-24.04-arm','runner_arch':'ARM64'}
+ARM_HISTORICAL_COHORT={'campaign_id':'reserved-main-v2',
+    'source_commit':ARM_PRIOR_CLAIMS[-1]['source_commit'],'release_sha256':ARM_PRIOR_CLAIMS[-1]['release_sha256'],
+    'collection_dates_utc':[(date(2026,11,15)+timedelta(days=i)).isoformat() for i in range(20)],
+    'original_weights_preserved':True,'original_outcomes_preserved':True,
+    'pooled_with_new_cohort':False,'replacement_dates_permitted':False}
+ARM_AMENDMENT={'version':'one-extra-arm-qualification-amendment-v1','approval_id':'author-approved-arm-restart-20261201',
+    'previous_limit':3,'total_limit':4,'additional_attempts':1,'prior_campaign_id':'reserved-main-v2',
+    'prior_claims':ARM_PRIOR_CLAIMS,'new_campaign_id':'reserved-arm-v1',
+    'qualification_date_utc':ARM_QUALIFICATION_DATE,'collection_dates_utc':ARM_COLLECTION_DATES,
+    'execution_environment':ARM_EXECUTION_ENVIRONMENT,'additional_spending_limit':0,
+    'historical_cohort':ARM_HISTORICAL_COHORT}
+
 
 def amendment(value,campaign):
     require(campaign=='reserved-main-v2' and value==AMENDMENT,'approved amendment must preserve the same campaign, both exact claims and total cap three')
     return deepcopy(value)
 
 
+def arm_amendment(value,campaign):
+    require(campaign=='reserved-arm-v1' and value==ARM_AMENDMENT,
+        'approved ARM amendment requires the exact three prior claims, separate fixed cohort and total cap four')
+    return deepcopy(value)
+
+
 def validate_budget(sample):
     limit=sample.get('qualification_attempt_limit')
+    require(sample.get('campaign_id')!='reserved-arm-v1' or limit==4,
+        'ARM campaign cannot downgrade or remove its approved four-attempt history')
     if limit is None:
         require('qualification_amendment' not in sample and sample.get('qualification_date_mode')!='complete_profile_and_loaded_full_panel','full qualification requires its bounded attempt history')
         return None
@@ -28,6 +55,19 @@ def validate_budget(sample):
         and all(isinstance(day,str) and date.fromisoformat(day).isoformat()==day for day in days),'ordered bounded qualification history required')
     if limit==2:
         require(len(days)==2 and 'qualification_amendment' not in sample,'fixed two-date qualification budget required')
+    elif limit==4:
+        arm_amendment(sample.get('qualification_amendment'),sample.get('campaign_id'))
+        require(days==[row['day'] for row in ARM_PRIOR_CLAIMS]+[ARM_QUALIFICATION_DATE]
+            and sample.get('qualification_dates_utc')==[ARM_QUALIFICATION_DATE],
+            'ARM restart preserves all three consumed dates and authorizes only December 3')
+        require(sample.get('collection_dates_utc')==ARM_COLLECTION_DATES and sample.get('day_count')==20
+            and sample.get('historical_cohort')==ARM_HISTORICAL_COHORT,
+            'ARM cohort must remain separate with its exact twenty dates and original cohort preserved')
+        require(sample.get('execution_environment')==ARM_EXECUTION_ENVIRONMENT and sample.get('additional_spending_limit')==0,
+            'approved free ARM execution environment required')
+        require(sample.get('qualification_date_mode')=='complete_profile_and_loaded_full_panel'
+            and sample.get('full_qualification_cases_per_application')==66 and sample.get('qualification_excluded_from_main') is True
+            and sample.get('replacement_attempts') is False,'full qualification excluded from main; no replacement attempts')
     else:
         require(limit==3 and len(days)==3,'only the original two-attempt cap or approved total cap three is permitted')
         amendment(sample.get('qualification_amendment'),sample.get('campaign_id'))
