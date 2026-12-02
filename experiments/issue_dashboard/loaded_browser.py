@@ -12,6 +12,14 @@ from .cpu_budget import tree,verify_browser_sample
 from .runtime import ROOT
 
 
+CHROMIUM_PROCESS_NAMES = frozenset(('chrome', 'chrome-headless-shell', 'headless_shell'))
+
+
+def has_chromium_process(sample):
+    return any(isinstance(row['identity']['name'], str) and row['identity']['name'] in CHROMIUM_PROCESS_NAMES
+               for row in sample['processes'].values())
+
+
 def check_clock(output):
     script="process.stdout.write('ready\\n');process.stdin.once('data',()=>{process.stdout.write(String(process.hrtime.bigint())+'\\n');});"
     process=subprocess.Popen([shutil.which('node'),'-e',script],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True)
@@ -61,8 +69,13 @@ class LoadedBrowser:
         self.sample();return self
     def sample(self):
         if psutil.Process(self.pid).create_time()!=self.created:raise RuntimeError('loaded Node PID replaced')
-        value=tree(self.pid,[self.cpu]);verify_browser_sample(value,self.cpu)
-        if not any('chrome' in p['identity']['name'] for p in value['processes'].values()):raise RuntimeError('loaded Chromium tree missing')
+        value=tree(self.pid,[self.cpu])
+        try:
+            verify_browser_sample(value,self.cpu)
+            if not has_chromium_process(value):raise RuntimeError('loaded Chromium tree missing')
+        except RuntimeError:
+            (self.directory/'browser-budget-failure.json').write_text(json.dumps(value,indent=2)+'\n')
+            raise
         return value
     def start(self,start):
         signal={'measurement_start_monotonic_ns':str(round(start*1e9)),'duration_s':self.config['duration_s']}

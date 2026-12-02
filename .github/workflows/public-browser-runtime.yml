@@ -66,6 +66,7 @@ jobs:
           npx --no-install playwright install --with-deps chromium
       - name: Verify contracts and prepare actual browser cpusets
         run: |
+          python -m unittest discover -s tests -p test_browser_process_identity.py
           python scripts/check_main_contracts.py --output ci-artifacts/main-contracts.json
           read -r QRL_FIRST_CPU QRL_SECOND_CPU <<< "$(python -c 'import os; a=sorted(os.sched_getaffinity(0)); assert len(a)>=4; print(a[0],a[1])')"
           sudo -n python3 scripts/prepare_browser_cgroups.py --target "$QRL_FIRST_CPU" --observer "$QRL_SECOND_CPU" --output ci-artifacts/browser-cgroups.json
